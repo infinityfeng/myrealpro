@@ -1,18 +1,25 @@
 window.phraseMusic = (() => {
   const letters = "CDEFGAB";
   const semitones = [0, 2, 4, 5, 7, 9, 11];
+
+  function naturalPitch(position) {
+    return Math.floor(position / 7) * 12 + semitones[position % 7];
+  }
+
   function transposePitch(pitch, tonic, shift, octaveOffset = 0) {
     const [, letter, accidental, octave] = /^([A-G])([#bn]?)([0-9])$/.exec(pitch);
     const degree = letters.indexOf(letter);
     const writtenShift = letters.indexOf(tonic[0]) - (shift < 0 ? 7 : 0);
     const writtenPitch = (Number(octave) + octaveOffset) * 7 + degree + writtenShift;
-    const targetOctave = Math.floor(writtenPitch / 7);
-    const targetDegree = writtenPitch % 7;
     const alteration = accidental === "#" ? 1 : accidental === "b" ? -1 : 0;
     const chromaticPitch = (Number(octave) + octaveOffset) * 12 + semitones[degree] + alteration + shift;
-    const difference = chromaticPitch - (targetOctave * 12 + semitones[targetDegree]);
-    const sign = difference < 0 ? "b".repeat(-difference) : "#".repeat(difference);
-    return { key: letters[targetDegree].toLowerCase() + sign + "/" + targetOctave, writtenPitch, midi: chromaticPitch + 12 };
+    const difference = chromaticPitch - naturalPitch(writtenPitch);
+    // Move to the adjacent staff position for double flats and double sharps.
+    const spelling = Math.abs(difference) > 1 ? writtenPitch + Math.sign(difference) : writtenPitch;
+    const accidentalOffset = chromaticPitch - naturalPitch(spelling);
+    const sign = accidentalOffset < 0 ? "b" : accidentalOffset > 0 ? "#" : "";
+    const key = letters[spelling % 7].toLowerCase() + sign + "/" + Math.floor(spelling / 7);
+    return { key, writtenPitch, midi: chromaticPitch + 12 };
   }
 
   function chooseOctave(phrase, tonic, shift) {
