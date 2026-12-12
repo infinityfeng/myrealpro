@@ -111,6 +111,7 @@
       }
     ];
     const chart = document.querySelector("#chart");
+    const controlsBar = document.querySelector(".controls");
     const chordFontDialog = document.querySelector("#chord-font-dialog");
     const chordFontOptions = document.querySelector("#chord-font-options");
     const chooseChordFont = document.querySelector("#choose-chord-font");
@@ -249,6 +250,8 @@
     let style = styles[styleSelect.selectedIndex];
     let phraseIndex = 0;
     let displayedRow = 0;
+    let libraryKey;
+    let scoreResizeFrame;
     let auditionAudio;
     let saxLoad;
     let audition;
@@ -273,6 +276,7 @@
 
     function showLibrary() {
       const key = keys[displayedRow];
+      libraryKey = key;
       libraryDetails.textContent = `${key[0]} 大调谱面 · ${phrases.length} 条 · E♭ 中音萨克斯试听`;
       libraryStatus.textContent = "";
       libraryScores.replaceChildren();
@@ -436,7 +440,30 @@
         bar.classList.add("active");
         beat.classList.add("active");
         highlighted = { bar, beat };
+        followPlayingRow(rows[step.rowIndex].button);
       }
+    }
+
+    function followPlayingRow(row) {
+      const bounds = row.getBoundingClientRect();
+      const sticky = window.getComputedStyle(controlsBar).position === "sticky";
+      const top = sticky ? Math.max(0, controlsBar.getBoundingClientRect().bottom) + 8 : 8;
+      const bottom = window.innerHeight - 8;
+      if (bounds.top < top) window.scrollBy(0, bounds.top - top);
+      else if (bounds.bottom > bottom) window.scrollBy(0, bounds.bottom - bottom);
+    }
+
+    function redrawScores() {
+      if (scoreResizeFrame !== undefined) return;
+      scoreResizeFrame = requestAnimationFrame(() => {
+        scoreResizeFrame = undefined;
+        window.renderPhraseScore(phraseScore, phrases[phraseIndex], keys[displayedRow]);
+        if (library.open) {
+          libraryScores.querySelectorAll(".phrase-score").forEach((score, index) => {
+            window.renderPhraseScore(score, phrases[index], libraryKey);
+          });
+        }
+      });
     }
 
     function decodeSample(recording, context) {
@@ -707,6 +734,10 @@
     stopButton.addEventListener("click", stop);
     openLibrary.addEventListener("click", showLibrary);
     library.addEventListener("close", stopAudition);
+    window.addEventListener("resize", redrawScores);
+    document.querySelector(".phrase").addEventListener("toggle", (event) => {
+      if (event.target.open) redrawScores();
+    });
     tempo.addEventListener("input", () => { tempoValue.value = `${tempo.value} BPM`; });
     document.addEventListener("pointerup", (event) => {
       if (drag?.pointerId !== event.pointerId) return;
