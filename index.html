@@ -71,10 +71,6 @@
     </div>
     <div id="chord-font-options" class="chord-font-options"></div>
   </dialog>
-  <script src="drum-samples.js"></script>
-  <script src="bass-samples.js"></script>
-  <script src="piano-samples.js"></script>
-  <script src="alto-sax-samples.js"></script>
   <script src="phrase-library.js"></script>
   <script src="phrase-music.js"></script>
   <script src="vendor/vexflow-bravura.js"></script>
@@ -320,7 +316,8 @@
     }
 
     async function loadSax(context) {
-      const samples = await Promise.all(Object.entries(window.altoSaxSampleData).map(async ([midi, data]) => ({
+      const dataByNote = await loadSampleData("alto-sax-samples.js", "altoSaxSampleData");
+      const samples = await Promise.all(Object.entries(dataByNote).map(async ([midi, data]) => ({
         midi: Number(midi), buffer: await decodeSample(data.recording, context),
         loopStart: data.loopStart, loopEnd: data.loopEnd, tuning: data.tuning
       })));
@@ -393,7 +390,7 @@
       } catch {
         if (audition !== session) return;
         stopAudition();
-        libraryStatus.textContent = "无法播放中音萨克斯。请确认 alto-sax-samples.js 和网页在同一文件夹。";
+        libraryStatus.textContent = "萨克斯采样加载失败，请点「试听」重试。";
       }
     }
 
@@ -464,6 +461,24 @@
             window.renderPhraseScore(score, phrases[index], libraryKey);
           });
         }
+      });
+    }
+
+    function loadSampleData(file, globalName) {
+      if (window[globalName]) return Promise.resolve(window[globalName]);
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = file;
+        script.onload = () => {
+          script.remove();
+          if (window[globalName]) resolve(window[globalName]);
+          else reject(new Error("Missing sample data in " + file));
+        };
+        script.onerror = () => {
+          script.remove();
+          reject(new Error("Failed to load " + file));
+        };
+        document.head.append(script);
       });
     }
 
@@ -680,12 +695,12 @@
           status.textContent = "正在加载乐器采样…";
           try {
             [drumSamples, bass, piano] = await Promise.all([
-              loadSamples(window.drumSampleData),
-              loadPitchedInstrument(window.bassSampleData),
-              loadPitchedInstrument(window.pianoSampleData)
+              loadSampleData("drum-samples.js", "drumSampleData").then(loadSamples),
+              loadSampleData("bass-samples.js", "bassSampleData").then(loadPitchedInstrument),
+              loadSampleData("piano-samples.js", "pianoSampleData").then(loadPitchedInstrument)
             ]);
           } catch {
-            status.textContent = "无法加载采样。请将三个采样文件和此网页放在同一个文件夹。";
+            status.textContent = "伴奏采样加载失败，请点「播放」重试。";
             return;
           }
           status.textContent = "";
