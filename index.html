@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>myRealPro · 十二调 ii–V–I</title>
+  <link rel="stylesheet" href="practice.css">
+</head>
+<body>
+  <aside class="poster" aria-hidden="true"><span>Jazz practice tools</span></aside>
+  <main>
+    <header>
+      <strong>myRealPro</strong>
+      <h1>十二调 <span>ii–V–I</span></h1>
+      <p class="details">大调 · 4/4</p>
+    </header>
+    <div class="controls">
+      <div class="transport">
+        <button id="play" type="button" aria-keyshortcuts="Space">▶ 播放</button>
+        <button class="secondary-button" id="stop" type="button" disabled>停止</button>
+        <div class="tempo">
+          <label for="tempo">速度</label>
+          <input id="tempo" type="range" min="50" max="200" value="100">
+          <output id="tempo-value" for="tempo">100 BPM</output>
+        </div>
+      </div>
+      <div class="settings">
+        <label>风格 <select id="style"></select></label>
+        <label>乐器
+          <select id="instrument">
+            <option value="0">C 调乐器</option>
+            <option value="3">E♭ 中音萨克斯</option>
+          </select>
+        </label>
+        <label>起始调 <select id="start-key"></select></label>
+        <label>结束调 <select id="end-key"></select></label>
+      </div>
+      <button class="secondary-button" id="open-library" type="button" aria-haspopup="dialog">乐句库</button>
+    </div>
+    <p id="status" role="status"></p>
+    <details class="phrase" open>
+      <summary><span id="phrase-title"></span></summary>
+      <div class="phrase-scroll"><div class="phrase-score" id="phrase-score"></div></div>
+    </details>
+    <div class="chart-tools">
+      <p class="hint" id="range-help"><kbd>空格</kbd> 播放／暂停／继续 · 点选单行，拖选或按住 <kbd>Shift</kbd> 点选多行。</p>
+      <button class="secondary-button" id="choose-chord-font" type="button" aria-haspopup="dialog">和弦字体</button>
+    </div>
+    <ol class="chart" id="chart" aria-label="十二调和弦谱" aria-describedby="range-help"></ol>
+  </main>
+  <dialog class="app-dialog" id="library" aria-labelledby="library-title">
+    <div class="dialog-header">
+      <div>
+        <h2 id="library-title">乐句库</h2>
+        <p id="library-details"></p>
+        <p id="library-status" role="status"></p>
+      </div>
+      <form method="dialog"><button class="secondary-button" type="submit" autofocus>关闭</button></form>
+    </div>
+    <div id="library-scores" class="library-scores"></div>
+  </dialog>
+  <dialog class="app-dialog" id="chord-font-dialog" aria-labelledby="chord-font-title">
+    <div class="dialog-header">
+      <div>
+        <h2 id="chord-font-title">和弦字体</h2>
+        <p>点选预览即可应用到和弦谱。</p>
+      </div>
+      <form method="dialog"><button class="secondary-button" type="submit" autofocus>关闭</button></form>
+    </div>
+    <div id="chord-font-options" class="chord-font-options"></div>
+  </dialog>
+  <script src="drum-samples.js"></script>
+  <script src="bass-samples.js"></script>
+  <script src="piano-samples.js"></script>
+  <script src="alto-sax-samples.js"></script>
+  <script src="phrase-library.js"></script>
+  <script src="phrase-music.js"></script>
+  <script src="vendor/vexflow-bravura.js"></script>
+  <script src="phrase-score.js"></script>
+  <script>
+    const progression = [
+      { degree: "ii", quality: "−7", voicing: [53, 57, 60, 64], bass: [38, 41, 45, 44], fifth: 45 },
+      { degree: "V", quality: "7", voicing: [53, 57, 59, 64], bass: [43, 47, 50, 47], fifth: 50 },
+      { degree: "I", quality: "△7", voicing: [52, 55, 59, 62], bass: [48, 47, 43, 45], fifth: 43 },
+      { degree: "I", quality: "△7", voicing: [52, 55, 59, 62], bass: [48, 43, 40, 37], fifth: 43 }
+    ];
+    // Tonic, supertonic, dominant, and semitone shift from the C voicings.
+    const keys = [
+      ["C", "D", "G", 0], ["F", "G", "C", 5], ["B♭", "C", "F", -2],
+      ["E♭", "F", "B♭", 3], ["A♭", "B♭", "E♭", -4], ["D♭", "E♭", "A♭", 1],
+      ["G♭", "A♭", "D♭", 6], ["B", "C♯", "F♯", -1], ["E", "F♯", "B", 4],
+      ["A", "B", "E", -3], ["D", "E", "A", 2], ["G", "A", "D", -5]
+    ];
+    // Chord hits and lengths are measured in beats from the start of each bar.
+    const swingOffbeat = 2 / 3;
+    const styles = [
+      {
+        name: "Jazz Swing", scheduleBeat: swingBeat,
+        chordPattern: [[0, 2 + swingOffbeat]],
+        chordLength: 1.15, chordGain: .095, chordCutoff: 2100
+      },
+      {
+        name: "Bossa Nova", scheduleBeat: bossaBeat,
+        chordPattern: [[0, 1.5, 3], [.5, 2, 3.5]],
+        chordLength: .40, chordGain: .10, chordCutoff: 2800
+      },
+      {
+        name: "Jazz Ballad", scheduleBeat: balladBeat,
+        chordPattern: [[0, 2]],
+        chordLength: 1.65, chordGain: .075, chordCutoff: 1450
+      }
+    ];
+    const chart = document.querySelector("#chart");
+    const chordFontDialog = document.querySelector("#chord-font-dialog");
+    const chordFontOptions = document.querySelector("#chord-font-options");
+    const chooseChordFont = document.querySelector("#choose-chord-font");
+    const chordFonts = [
+      ["kalam", "Kalam · 手写"],
+      ["caveat", "Caveat · 手写"],
+      ["patrick-hand", "Patrick Hand · 手写"],
+      ["arial", "Arial · 原版"],
+      ["avenir", "Avenir Next"],
+      ["helvetica", "Helvetica Neue"],
+      ["gill", "Gill Sans"],
+      ["georgia", "Georgia"],
+      ["baskerville", "Baskerville"]
+    ];
+    const fontPreferenceKey = "myRealPro.chordFont";
+
+    function chordSymbol(root, quality) {
+      const [letter, accidental] = root;
+      return `${letter}${accidental ? `<sup>${accidental}</sup>` : ""}<small>${quality}</small>`;
+    }
+
+    const fontSamples = [["D", "−7"], ["G", "7"], ["B♭", "△7"], ["F♯", "7"]]
+      .map(([root, quality]) => `<span class="chord">${chordSymbol(root, quality)}</span>`).join("");
+    const chordFontButtons = chordFonts.map(([id, name]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "chord-font-option";
+      button.setAttribute("data-chord-font", id);
+      button.innerHTML = `<span class="chord-font-name">${name}</span><span class="chord-font-sample" aria-hidden="true">${fontSamples}</span>`;
+      button.addEventListener("click", () => {
+        applyChordFont(id);
+        try {
+          window.localStorage.setItem(fontPreferenceKey, id);
+        } catch {
+          // The selected font still works when browser storage is disabled.
+        }
+        chordFontDialog.close();
+      });
+      chordFontOptions.append(button);
+      return { id, button };
+    });
+
+    function applyChordFont(id) {
+      const selected = chordFonts.some(([font]) => font === id) ? id : "baskerville";
+      chart.setAttribute("data-chord-font", selected);
+      chordFontButtons.forEach(({ id: font, button }) => button.setAttribute("aria-pressed", font === selected));
+    }
+
+    let savedChordFont;
+    try {
+      savedChordFont = window.localStorage.getItem(fontPreferenceKey);
+    } catch {
+      // Browser storage may be unavailable for local pages.
+    }
+    applyChordFont(savedChordFont);
+    chooseChordFont.addEventListener("click", () => chordFontDialog.showModal());
+
+    const play = document.querySelector("#play");
+    const stopButton = document.querySelector("#stop");
+    const tempo = document.querySelector("#tempo");
+    const tempoValue = document.querySelector("#tempo-value");
+    const status = document.querySelector("#status");
+    const phraseTitle = document.querySelector("#phrase-title");
+    const phraseScore = document.querySelector("#phrase-score");
+    const library = document.querySelector("#library");
+    const openLibrary = document.querySelector("#open-library");
+    const libraryDetails = document.querySelector("#library-details");
+    const libraryStatus = document.querySelector("#library-status");
+    const libraryScores = document.querySelector("#library-scores");
+    const phrases = window.phraseLibrary;
+    const startSelect = document.querySelector("#start-key");
+    const endSelect = document.querySelector("#end-key");
+    const styleSelect = document.querySelector("#style");
+    const instrumentSelect = document.querySelector("#instrument");
+    styles.forEach(({ name }, index) => styleSelect.add(new Option(name, index)));
+    let startRow = 0;
+    let endRow = keys.length - 1;
+    let selectionAnchor = startRow;
+    let drag;
+    let suppressClick = false;
+    const beatsPerRow = progression.length * 4;
+    const rows = keys.map(([tonic, second, fifth], index) => {
+      startSelect.add(new Option(`${tonic} 大调`, index));
+      endSelect.add(new Option(`${tonic} 大调`, index));
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      const roots = { I: tonic, ii: second, V: fifth };
+      button.type = "button";
+      button.className = "score-row";
+      button.setAttribute("aria-label", `${tonic} 大调，${second}m7、${fifth}7、${tonic}maj7、重复上一小节`);
+      button.innerHTML = `<span class="tonic">${tonic}</span>` + progression.map(({ degree, quality }, barIndex) => `
+        <span class="bar">
+          <span class="chord">${barIndex === 3
+            ? '<span class="measure-repeat" title="重复前一小节" aria-hidden="true"></span>'
+            : chordSymbol(roots[degree], quality)}</span>
+          <span class="beats" aria-hidden="true">${'<span class="beat"></span>'.repeat(4)}</span>
+        </span>
+      `).join("");
+      button.addEventListener("click", (event) => {
+        if (suppressClick && event.detail > 0) return;
+        return selectRange(event.shiftKey ? selectionAnchor : index, index);
+      });
+      button.addEventListener("pointerdown", (event) => {
+        suppressClick = false;
+        if (event.pointerType === "mouse" && event.button === 0 && !event.shiftKey) {
+          drag = { pointerId: event.pointerId, from: index, to: index };
+        }
+      });
+      button.addEventListener("pointerenter", (event) => {
+        if (drag?.pointerId !== event.pointerId || !(event.buttons & 1)) return;
+        drag.to = index;
+        paintRange();
+      });
+      item.append(button);
+      chart.append(item);
+      const bars = [...button.querySelectorAll(".bar")].map((bar) => ({
+        bar, beats: [...bar.querySelectorAll(".beat")]
+      }));
+      return { button, bars };
+    });
+
+    let audio;
+    let drumSamples;
+    let bass;
+    let piano;
+    const drumHitCounts = {};
+    let output;
+    let timer;
+    let frame;
+    let paused = false;
+    let beatNumber;
+    let nextBeat;
+    let beatQueue = [];
+    let highlighted = null;
+    let transpose;
+    let style = styles[styleSelect.selectedIndex];
+    let phraseIndex = 0;
+    let displayedRow = 0;
+    let auditionAudio;
+    let saxLoad;
+    let audition;
+
+    function accompanimentShift(rowIndex) {
+      // Choose the concert pitch class in the backing instruments' usual register.
+      const shift = keys[rowIndex][3] + Number(instrumentSelect.value);
+      return shift > 6 ? shift - 12 : shift;
+    }
+
+    function displayPhrase(index, rowIndex) {
+      phraseIndex = index;
+      displayedRow = rowIndex;
+      const phrase = phrases[index];
+      const key = keys[rowIndex];
+      const shift = accompanimentShift(rowIndex);
+      const concertKey = keys.find(([, , , keyShift]) => keyShift === shift);
+      const concertLabel = concertKey === key ? "" : `（实音 ${concertKey[0]} 大调）`;
+      phraseTitle.textContent = `乐句 ${phrase.id} · ${key[0]} 大调${concertLabel}`;
+      window.renderPhraseScore(phraseScore, phrase, key);
+    }
+
+    function showLibrary() {
+      const key = keys[displayedRow];
+      libraryDetails.textContent = `${key[0]} 大调谱面 · ${phrases.length} 条 · E♭ 中音萨克斯试听`;
+      libraryStatus.textContent = "";
+      libraryScores.replaceChildren();
+      library.showModal();
+      for (const phrase of phrases) {
+        const item = document.createElement("section");
+        const header = document.createElement("div");
+        const title = document.createElement("h3");
+        const button = document.createElement("button");
+        const scroll = document.createElement("div");
+        const score = document.createElement("div");
+        title.textContent = `乐句 ${phrase.id}`;
+        header.className = "library-item-header";
+        button.type = "button";
+        button.className = "secondary-button";
+        button.textContent = "▶ 试听";
+        button.addEventListener("click", () => auditionPhrase(phrase, key, button));
+        header.append(title, button);
+        scroll.className = "phrase-scroll";
+        score.className = "phrase-score";
+        scroll.append(score);
+        item.append(header, scroll);
+        libraryScores.append(item);
+        window.renderPhraseScore(score, phrase, key);
+      }
+      libraryScores.scrollTop = 0;
+    }
+
+    function stopAudition() {
+      if (!audition) return;
+      const session = audition;
+      audition = undefined;
+      session.button.textContent = "▶ 试听";
+      if (!session.output) return;
+      const now = auditionAudio.currentTime;
+      session.output.gain.setTargetAtTime(0, now, .009);
+      session.sources.forEach((source) => source.stop(now + .045));
+      setTimeout(() => session.output.disconnect(), 65);
+    }
+
+    async function loadSax(context) {
+      const samples = await Promise.all(Object.entries(window.altoSaxSampleData).map(async ([midi, data]) => ({
+        midi: Number(midi), buffer: await decodeSample(data.recording, context),
+        loopStart: data.loopStart, loopEnd: data.loopEnd, tuning: data.tuning
+      })));
+      return samples;
+    }
+
+    function scheduleSaxNote(session, samples, { midi, beat, length }, start, seconds) {
+      const sample = samples.reduce((best, candidate) =>
+        Math.abs(candidate.midi - midi) < Math.abs(best.midi - midi) ? candidate : best
+      );
+      const source = auditionAudio.createBufferSource();
+      const gain = auditionAudio.createGain();
+      source.buffer = sample.buffer;
+      source.playbackRate.value = sample.tuning * 2 ** ((midi - sample.midi) / 12);
+      source.loop = true;
+      source.loopStart = sample.loopStart;
+      source.loopEnd = sample.loopEnd;
+      const time = start + beat * seconds;
+      const lengthSeconds = length * seconds;
+      const end = time + lengthSeconds - Math.min(.024, lengthSeconds * .12);
+      const volume = Number.isInteger(beat) ? .78 : .69;
+      gain.gain.setValueAtTime(0, time);
+      gain.gain.linearRampToValueAtTime(volume, time + .008);
+      gain.gain.setValueAtTime(volume, end - Math.min(.035, lengthSeconds * .32));
+      gain.gain.linearRampToValueAtTime(0, end);
+      source.connect(gain).connect(session.output);
+      source.start(time);
+      source.stop(end);
+      session.sources.push(source);
+      return source;
+    }
+
+    async function auditionPhrase(phrase, key, button) {
+      const samePhrase = audition?.button === button;
+      stopAudition();
+      libraryStatus.textContent = "";
+      if (samePhrase) return;
+      const session = { button, sources: [] };
+      audition = session;
+      button.textContent = "加载中…";
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        auditionAudio ??= new AudioContext();
+        await Promise.all([
+          auditionAudio.resume(),
+          output && !paused && !play.disabled ? togglePlayback() : undefined
+        ]);
+        if (!saxLoad) saxLoad = loadSax(auditionAudio).catch((error) => { saxLoad = undefined; throw error; });
+        const samples = await saxLoad;
+        if (audition !== session || !library.open) return;
+        const sequence = window.phraseMusic.altoSequence(phrase, key, style.scheduleBeat === swingBeat);
+        if (!sequence.length) {
+          stopAudition();
+          return;
+        }
+        session.output = auditionAudio.createGain();
+        session.output.gain.value = .64;
+        session.output.connect(auditionAudio.destination);
+        const start = auditionAudio.currentTime + .045;
+        const seconds = 60 / Number(tempo.value);
+        let last;
+        for (const note of sequence) last = scheduleSaxNote(session, samples, note, start, seconds);
+        last.onended = () => {
+          if (audition !== session) return;
+          audition = undefined;
+          button.textContent = "▶ 试听";
+          session.output.disconnect();
+        };
+        button.textContent = "■ 停止";
+      } catch {
+        if (audition !== session) return;
+        stopAudition();
+        libraryStatus.textContent = "无法播放中音萨克斯。请确认 alto-sax-samples.js 和网页在同一文件夹。";
+      }
+    }
+
+    function drawNextPhrase() {
+      const offset = 1 + Math.floor(Math.random() * (phrases.length - 1));
+      return (phraseIndex + offset) % phrases.length;
+    }
+
+    function paintRange() {
+      const previewing = drag && drag.from !== drag.to;
+      const previewStart = previewing ? Math.min(drag.from, drag.to) : -1;
+      const previewEnd = previewing ? Math.max(drag.from, drag.to) : -1;
+      chart.classList.toggle("dragging", Boolean(previewing));
+      rows.forEach(({ button }, index) => {
+        button.setAttribute("aria-pressed", index >= startRow && index <= endRow);
+        button.classList.toggle("preview", index >= previewStart && index <= previewEnd);
+      });
+    }
+
+    function selectRange(from, to) {
+      if (play.disabled) return;
+      selectionAnchor = from;
+      const start = Math.min(from, to);
+      const end = Math.max(from, to);
+      const changed = start !== startRow || end !== endRow;
+      startRow = start;
+      endRow = end;
+      startSelect.selectedIndex = start;
+      endSelect.selectedIndex = end;
+      paintRange();
+      if (changed) {
+        if (output) return restartPlayback();
+        displayPhrase(phraseIndex, startRow);
+      }
+    }
+
+    function highlight(step) {
+      if (highlighted) {
+        highlighted.bar.classList.remove("active");
+        highlighted.beat.classList.remove("active");
+      }
+      highlighted = null;
+      if (step) {
+        const { bar, beats } = rows[step.rowIndex].bars[step.barIndex];
+        const beat = beats[step.beatIndex];
+        bar.classList.add("active");
+        beat.classList.add("active");
+        highlighted = { bar, beat };
+      }
+    }
+
+    function decodeSample(recording, context) {
+      const wav = Uint8Array.from(atob(recording), (character) => character.charCodeAt(0));
+      return context.decodeAudioData(wav.buffer);
+    }
+
+    async function loadSamples(samples) {
+      if (!samples) throw new Error("Missing samples");
+      const voices = await Promise.all(Object.entries(samples).map(async ([name, recordings]) => {
+        const buffers = await Promise.all(recordings.map((recording) => decodeSample(recording, audio)));
+        return [name, buffers];
+      }));
+      return Object.fromEntries(voices);
+    }
+
+    async function loadPitchedInstrument(data) {
+      const samples = await loadSamples(data);
+      return { samples, roots: Object.keys(samples).map(Number), hitCounts: {} };
+    }
+
+    function nextRecording(samples, hitCounts, name) {
+      const recordings = samples[name];
+      const count = hitCounts[name] ?? 0;
+      hitCounts[name] = count + 1;
+      return recordings[count % recordings.length];
+    }
+
+    function playDrum(name, time, volume) {
+      const source = audio.createBufferSource();
+      const gain = audio.createGain();
+      source.buffer = nextRecording(drumSamples, drumHitCounts, name);
+      gain.gain.value = volume;
+      source.connect(gain).connect(output);
+      source.start(time);
+    }
+
+    function playPitchedNote(instrument, midi, time, duration, volume) {
+      const note = midi + transpose;
+      const root = instrument.roots.reduce((closest, candidate) =>
+        Math.abs(candidate - note) < Math.abs(closest - note) ? candidate : closest
+      );
+      const source = audio.createBufferSource();
+      const gain = audio.createGain();
+      source.buffer = nextRecording(instrument.samples, instrument.hitCounts, root);
+      source.playbackRate.value = 2 ** ((note - root) / 12);
+      const end = time + duration;
+      gain.gain.setValueAtTime(volume, time);
+      if (instrument === piano) {
+        gain.gain.exponentialRampToValueAtTime(volume * .13, time + duration * .42);
+        gain.gain.exponentialRampToValueAtTime(.0001, end);
+      } else {
+        gain.gain.setValueAtTime(volume, end - Math.min(.06, duration / 3));
+        gain.gain.linearRampToValueAtTime(0, end);
+      }
+      source.connect(gain).connect(output);
+      source.start(time);
+      source.stop(end);
+    }
+
+    function playSynthChordNote(midi, time, duration, volume, cutoff) {
+      const oscillator = audio.createOscillator();
+      const filter = audio.createBiquadFilter();
+      const envelope = audio.createGain();
+      oscillator.type = "triangle";
+      oscillator.frequency.value = 440 * 2 ** ((midi + transpose - 69) / 12);
+      filter.type = "lowpass";
+      filter.frequency.value = cutoff;
+      envelope.gain.setValueAtTime(.0001, time);
+      envelope.gain.exponentialRampToValueAtTime(volume, time + .012);
+      envelope.gain.exponentialRampToValueAtTime(.0001, time + duration);
+      oscillator.connect(filter).connect(envelope).connect(output);
+      oscillator.start(time);
+      oscillator.stop(time + duration);
+    }
+
+    function scheduleChords(chord, beat, bar, time, seconds) {
+      const { chordPattern, chordLength, chordGain, chordCutoff } = style;
+      for (const position of chordPattern[bar % chordPattern.length]) {
+        if (Math.floor(position) !== beat) continue;
+        const attack = time + (position - beat) * seconds;
+        const duration = chordLength * seconds;
+        chord.voicing.forEach((note, index) => {
+          const noteTime = attack + index * .007;
+          playSynthChordNote(note, noteTime, duration, chordGain * 1.35, chordCutoff);
+          playPitchedNote(piano, note, noteTime, duration, chordGain * .36);
+        });
+      }
+    }
+
+    function swingBeat(chord, beat, time, seconds) {
+      playPitchedNote(bass, chord.bass[beat], time, seconds * .88, beat % 2 ? .40 : .46);
+      playDrum("ride", time, beat % 2 ? .33 : .25);
+      if (beat % 2) {
+        playDrum("hiHat", time, .17);
+        playDrum("snare", time, beat === 3 ? .34 : .23);
+        playDrum("ride", time + seconds * swingOffbeat, .21);
+      } else {
+        playDrum("kick", time, beat === 0 ? .40 : .27);
+      }
+    }
+
+    function bossaBeat(chord, beat, time, seconds, bar) {
+      if (beat === 0 || beat === 2) {
+        playPitchedNote(bass, beat === 0 ? chord.bass[0] : chord.fifth, time, seconds * 1.25, .46);
+        playDrum("kick", time, .42);
+      } else {
+        const pickup = time + seconds / 2;
+        playPitchedNote(bass, beat === 1 ? chord.fifth : chord.bass[0], pickup, seconds * .35, .30);
+        playDrum("kick", pickup, .23);
+      }
+      playDrum("hiHat", time, .26);
+      playDrum("hiHat", time + seconds / 2, .16);
+      if (beat === 1) playDrum("crossStick", time, .33);
+      if (beat === 3) playDrum("crossStick", time + (bar % 2 ? seconds / 2 : 0), .35);
+    }
+
+    function balladBeat(chord, beat, time, seconds) {
+      if (beat === 0 || beat === 2) {
+        playPitchedNote(bass, beat === 0 ? chord.bass[0] : chord.fifth, time, seconds * 1.8, .37);
+        playDrum("kick", time, beat === 0 ? .30 : .20);
+      } else {
+        playDrum("softSnare", time, .22);
+        playDrum("hiHat", time, .13);
+      }
+    }
+
+    function schedule() {
+      // Re-anchor after a background tab throttles the scheduler.
+      if (nextBeat < audio.currentTime) nextBeat = audio.currentTime + .025;
+      while (nextBeat < audio.currentTime + .12) {
+        const seconds = 60 / Number(tempo.value);
+        const rowIndex = Math.floor(beatNumber / beatsPerRow);
+        const barIndex = Math.floor((beatNumber % beatsPerRow) / 4);
+        const beatIndex = beatNumber % 4;
+        const chord = progression[barIndex];
+        transpose = accompanimentShift(rowIndex);
+        style.scheduleBeat(chord, beatIndex, nextBeat, seconds, barIndex);
+        scheduleChords(chord, beatIndex, barIndex, nextBeat, seconds);
+        const step = { time: nextBeat, rowIndex, barIndex, beatIndex };
+        beatNumber++;
+        if (beatNumber === (endRow + 1) * beatsPerRow) beatNumber = startRow * beatsPerRow;
+        // Show the next row's phrase on this row's last beat.
+        if (beatNumber % beatsPerRow === 0) step.previewRow = Math.floor(beatNumber / beatsPerRow);
+        beatQueue.push(step);
+        nextBeat += seconds;
+      }
+    }
+
+    function animate() {
+      let step;
+      while (beatQueue.length && beatQueue[0].time <= audio.currentTime) {
+        step = beatQueue.shift();
+        if (step.previewRow !== undefined) displayPhrase(drawNextPhrase(), step.previewRow);
+      }
+      if (step) highlight(step);
+      frame = requestAnimationFrame(animate);
+    }
+
+    function clearPlaybackTimers() {
+      clearInterval(timer);
+      cancelAnimationFrame(frame);
+      timer = undefined;
+    }
+
+    function beginScheduling() {
+      schedule();
+      timer = setInterval(schedule, 25);
+      frame = requestAnimationFrame(animate);
+      paused = false;
+      play.textContent = "Ⅱ 暂停";
+    }
+
+    function stop() {
+      if (!output) return;
+      clearPlaybackTimers();
+      const stoppedOutput = output;
+      output = undefined;
+      paused = false;
+      stoppedOutput.gain.setTargetAtTime(0, audio.currentTime, .008);
+      setTimeout(() => stoppedOutput.disconnect(), 60);
+      beatQueue = [];
+      highlight(null);
+      play.textContent = "▶ 播放";
+      stopButton.disabled = true;
+    }
+
+    async function togglePlayback() {
+      if (play.disabled) return;
+      const controls = [play, stopButton, styleSelect, instrumentSelect, startSelect, endSelect];
+      controls.forEach((control) => { control.disabled = true; });
+      status.textContent = "";
+      try {
+        if (output) {
+          if (paused) {
+            await audio.resume();
+            beginScheduling();
+          } else {
+            // Suspend the audio clock so queued notes and the next beat keep their positions.
+            await audio.suspend();
+            clearPlaybackTimers();
+            paused = true;
+            play.textContent = "▶ 继续";
+          }
+          return;
+        }
+        if (!audio) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          audio = new AudioContext();
+        }
+        await audio.resume();
+        if (!drumSamples || !bass || !piano) {
+          status.textContent = "正在加载乐器采样…";
+          try {
+            [drumSamples, bass, piano] = await Promise.all([
+              loadSamples(window.drumSampleData),
+              loadPitchedInstrument(window.bassSampleData),
+              loadPitchedInstrument(window.pianoSampleData)
+            ]);
+          } catch {
+            status.textContent = "无法加载采样。请将三个采样文件和此网页放在同一个文件夹。";
+            return;
+          }
+          status.textContent = "";
+        }
+        output = audio.createGain();
+        output.gain.value = .55;
+        output.connect(audio.destination);
+        beatNumber = startRow * beatsPerRow;
+        displayPhrase(drawNextPhrase(), startRow);
+        nextBeat = audio.currentTime + 60 / Number(tempo.value);
+        beginScheduling();
+      } catch {
+        status.textContent = "无法启动音频。请用支持 Web Audio 的浏览器打开此页面，再试一次。";
+      } finally {
+        controls.forEach((control) => { control.disabled = false; });
+        stopButton.disabled = !output;
+      }
+    }
+
+    function restartPlayback() {
+      if (output) {
+        const wasPaused = paused;
+        stop();
+        if (wasPaused) {
+          displayPhrase(phraseIndex, startRow);
+          return;
+        }
+        return togglePlayback();
+      }
+    }
+
+    endSelect.selectedIndex = endRow;
+    paintRange();
+    displayPhrase(phraseIndex, startRow);
+    const selectFromControls = () => selectRange(startSelect.selectedIndex, endSelect.selectedIndex);
+    startSelect.addEventListener("change", selectFromControls);
+    endSelect.addEventListener("change", selectFromControls);
+    styleSelect.addEventListener("change", () => {
+      style = styles[styleSelect.selectedIndex];
+      return restartPlayback();
+    });
+    instrumentSelect.addEventListener("change", () => {
+      if (output) return restartPlayback();
+      displayPhrase(phraseIndex, startRow);
+    });
+    play.addEventListener("click", togglePlayback);
+    stopButton.addEventListener("click", stop);
+    openLibrary.addEventListener("click", showLibrary);
+    library.addEventListener("close", stopAudition);
+    tempo.addEventListener("input", () => { tempoValue.value = `${tempo.value} BPM`; });
+    document.addEventListener("pointerup", (event) => {
+      if (drag?.pointerId !== event.pointerId) return;
+      const { from, to } = drag;
+      drag = undefined;
+      if (from !== to) {
+        suppressClick = true;
+        return selectRange(from, to);
+      }
+    });
+    document.addEventListener("pointercancel", (event) => {
+      if (drag?.pointerId !== event.pointerId) return;
+      drag = undefined;
+      paintRange();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.code !== "Space" || event.repeat || event.target.closest("button, input, select, summary")) return;
+      event.preventDefault();
+      return togglePlayback();
+    });
+  </script>
+</body>
+</html>
