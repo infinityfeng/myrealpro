@@ -46,7 +46,9 @@
       <p class="hint" id="range-help"><kbd>空格</kbd> 播放／暂停／继续 · 点选单行，拖选或按住 <kbd>Shift</kbd> 点选多行。</p>
       <button class="secondary-button" id="choose-chord-font" type="button" aria-haspopup="dialog">和弦字体</button>
     </div>
-    <ol class="chart" id="chart" aria-label="十二调和弦谱" aria-describedby="range-help"></ol>
+    <div class="chart-viewport" id="chart-viewport">
+      <ol class="chart" id="chart" aria-label="十二调和弦谱" aria-describedby="range-help"></ol>
+    </div>
   </main>
   <dialog class="app-dialog" id="library" aria-labelledby="library-title">
     <div class="dialog-header">
@@ -111,7 +113,7 @@
       }
     ];
     const chart = document.querySelector("#chart");
-    const controlsBar = document.querySelector(".controls");
+    const chartViewport = document.querySelector("#chart-viewport");
     const chordFontDialog = document.querySelector("#chord-font-dialog");
     const chordFontOptions = document.querySelector("#chord-font-options");
     const chooseChordFont = document.querySelector("#choose-chord-font");
@@ -446,11 +448,10 @@
 
     function followPlayingRow(row) {
       const bounds = row.getBoundingClientRect();
-      const sticky = window.getComputedStyle(controlsBar).position === "sticky";
-      const top = sticky ? Math.max(0, controlsBar.getBoundingClientRect().bottom) + 8 : 8;
-      const bottom = window.innerHeight - 8;
-      if (bounds.top < top) window.scrollBy(0, bounds.top - top);
-      else if (bounds.bottom > bottom) window.scrollBy(0, bounds.bottom - bottom);
+      const top = chartViewport.getBoundingClientRect().top + 4;
+      const bottom = top + chartViewport.clientHeight - 8;
+      if (bounds.top < top) chartViewport.scrollTop += bounds.top - top;
+      else if (bounds.bottom > bottom) chartViewport.scrollTop += bounds.bottom - bottom;
     }
 
     function redrawScores() {
